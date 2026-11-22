@@ -1322,6 +1322,54 @@ test.describe("Artifact Server frontend MVP", () => {
     }
   });
 
+  test("a private stable link opens the current version, and a selected file, in Review", async ({browser}) => {
+    const fixture = await startBrowserFixture(browser);
+    try {
+      const encoder = new TextEncoder();
+      const page = (title: string) => encoder.encode(
+        `<!doctype html><html lang="en"><title>${title}</title><main><h1>${title}</h1></main></html>`,
+      );
+      const bundle = (version: string) => [
+        {bytes: page(`Stable index ${version}`), mediaType: "text/html; charset=utf-8", path: "index.html"},
+        {bytes: page(`Compartment A001 ${version}`), mediaType: "text/html; charset=utf-8", path: "A001.html"},
+      ] satisfies readonly TestSiteFile[];
+      const firstFiles = bundle("v1");
+      const firstUpload = await createStagedUpload(
+        fixture.server, fixture.installation, "index.html", firstFiles,
+      );
+      await uploadEveryStagedFile(fixture.installation, firstUpload.body, firstFiles);
+      const first = await commitStagedUpload(
+        fixture.installation, firstUpload.body, "frontend-stable-link-v1",
+        {accessSetting: "account_required", kind: "new_artifact", name: "Stable link fixture"},
+      );
+      const secondFiles = bundle("v2");
+      const secondUpload = await createStagedUpload(
+        fixture.server, fixture.installation, "index.html", secondFiles,
+        first.body.artifact.projectId,
+      );
+      await uploadEveryStagedFile(fixture.installation, secondUpload.body, secondFiles);
+      await commitStagedUpload(
+        fixture.installation, secondUpload.body, "frontend-stable-link-v2",
+        {artifactId: first.body.artifact.id, expectedCurrentVersionId: first.body.version.id, kind: "new_version"},
+      );
+
+      await localLogin(fixture);
+      const reviewFrame = fixture.page.frameLocator(".as-artifact-frame");
+      const preview = reviewFrame.frameLocator("iframe");
+
+      await fixture.page.goto(first.body.links.artifact);
+      expect(new URL(fixture.page.url()).pathname).toBe("/review");
+      expect(new URL(fixture.page.url()).searchParams.get("artifact")).toBe(first.body.artifact.id);
+      await expect(preview.getByRole("heading", {name: "Stable index v2"})).toBeVisible();
+      await expect(fixture.page.getByRole("button", {name: "Exit full screen"})).toBeVisible();
+
+      await fixture.page.goto(`${first.body.links.artifact}?path=A001.html`);
+      await expect(preview.getByRole("heading", {name: "Compartment A001 v2"})).toBeVisible();
+    } finally {
+      await stopBrowserFixture(fixture);
+    }
+  });
+
   test("AUTH-023-B AUTH-026-B: local-owner access, projects, artifact opening, session recovery, and deep links work", async ({browser}) => {
     const fixture = await startBrowserFixture(browser);
     try {
@@ -1591,8 +1639,13 @@ test.describe("Artifact Server frontend MVP", () => {
       await fixture.page.getByRole("button", {name: "Retry failed"}).click();
       await expect(fixture.page.getByRole("heading", {name: "No public links"})).toBeVisible();
 
-      expect((await fetch(first.body.links.artifact, {redirect: "manual"})).status).toBe(401);
-      expect((await fetch(other.body.links.artifact, {redirect: "manual"})).status).toBe(401);
+      const stableLinks = await Promise.all([first, other].map((made) =>
+        fetch(made.body.links.artifact, {redirect: "manual"})
+      ));
+      for (const stable of stableLinks) {
+        expect(stable.status).toBe(302);
+        expect(stable.headers.get("location")).toMatch(/^\/review\?/u);
+      }
       expect((await fetchVersion(fixture.server, staleUpdate.body.links.version)).status).toBe(401);
     } finally {
       await stopBrowserFixture(fixture);

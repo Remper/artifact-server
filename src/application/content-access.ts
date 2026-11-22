@@ -192,10 +192,20 @@ interface ContentAccessOperations {
   readonly issuePreviewLease: (
     command: IssuePreviewLeaseCommand,
   ) => Effect.Effect<IssuedPreviewLease, ContentAccessFailure>;
-  readonly resolvePublicArtifact: (
+  readonly resolveStableArtifact: (
     artifactId: string,
-  ) => Effect.Effect<PublishedVersion, ContentAccessFailure>;
+  ) => Effect.Effect<StableArtifactTarget, ContentAccessFailure>;
 }
+
+/**
+ * Where an artifact's stable link leads. A public-link artifact opens its
+ * current version's bytes directly. Any other artifact leads to the Review
+ * page for its current version, which applies the normal sign-in and project
+ * authorization; the stable link itself never grants access to bytes.
+ */
+export type StableArtifactTarget =
+  | {readonly kind: "public"; readonly current: PublishedVersion}
+  | {readonly kind: "review"; readonly artifactId: string; readonly projectId: string};
 
 /** Owns public-link and private version-scoped browser authorization. */
 export class ContentAccessService extends Context.Service<
@@ -406,8 +416,8 @@ function makeContentAccessService(
     return content;
   });
 
-  const resolvePublicArtifact = Effect.fn(
-    "ContentAccessService.resolvePublicArtifact",
+  const resolveStableArtifact = Effect.fn(
+    "ContentAccessService.resolveStableArtifact",
   )(function*(artifactId: string) {
     const current = yield* dependencies.repository.findCurrentVersion(null, artifactId);
     if (current === null) {
@@ -418,10 +428,14 @@ function makeContentAccessService(
     yield* Effect.annotateCurrentSpan({
       "artifact.project.id": current.artifact.projectId,
     });
-    if (current.artifact.accessSetting !== accessSettings.publicLink) {
-      return yield* sessionRequired();
+    if (current.artifact.accessSetting === accessSettings.publicLink) {
+      return {current, kind: "public"} satisfies StableArtifactTarget;
     }
-    return current;
+    return {
+      artifactId: current.artifact.id,
+      kind: "review",
+      projectId: current.artifact.projectId,
+    } satisfies StableArtifactTarget;
   });
 
   return ContentAccessService.of({
@@ -430,7 +444,7 @@ function makeContentAccessService(
     exchangeContentBootstrap,
     issueContentBootstrap,
     issuePreviewLease,
-    resolvePublicArtifact,
+    resolveStableArtifact,
   });
 }
 

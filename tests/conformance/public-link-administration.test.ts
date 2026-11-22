@@ -353,8 +353,10 @@ describe("public-link administration", () => {
   }
 
   async function expectNoPublicBytes(published: PublishResponse): Promise<void> {
+    // The stable link now leads to sign-in-gated Review, never to bytes.
     const stable = await fetch(published.links.artifact, {redirect: "manual"});
-    expect(stable.status).toBe(401);
+    expect(stable.status).toBe(302);
+    expect(stable.headers.get("location")).toMatch(/^\/review\?/u);
     const exact = await fetchVersion(server, published.links.version);
     expect(exact.status).toBe(401);
   }

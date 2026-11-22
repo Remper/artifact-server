@@ -275,8 +275,48 @@ describe("local publishing security boundaries", () => {
     });
     const stable = await fetch(published.body.links.artifact, {redirect: "manual"});
     const exact = await fetchVersion(server, published.body.links.version);
-    expect(stable.status).toBe(401);
+    // The stable link leads to Review, which applies sign-in and project
+    // authorization; it never redirects to the content host.
+    expect(stable.status).toBe(302);
+    expect(stable.headers.get("cache-control")).toBe("private, no-store");
+    const location = new URL(String(stable.headers.get("location")), server.baseUrl);
+    expect(location.origin).toBe(new URL(server.baseUrl).origin);
+    expect(location.pathname).toBe("/review");
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      artifact: published.body.artifact.id,
+      project: published.body.artifact.projectId,
+      view: "focus",
+    });
     expect(exact.status).toBe(401);
+    const reviewApi = await fetch(
+      `${server.baseUrl}/api/v1/artifacts/${published.body.artifact.id}`,
+    );
+    expect(reviewApi.status).toBe(401);
+
+    // A path query selects one file of the bundle; nothing else is carried.
+    const withPath = await fetch(
+      `${published.body.links.artifact}?path=${encodeURIComponent("A001.html")}&version=ver_x&artifact=art_other`,
+      {redirect: "manual"},
+    );
+    expect(withPath.status).toBe(302);
+    const pathLocation = new URL(String(withPath.headers.get("location")), server.baseUrl);
+    expect(Object.fromEntries(pathLocation.searchParams)).toEqual({
+      artifact: published.body.artifact.id,
+      path: "A001.html",
+      project: published.body.artifact.projectId,
+      view: "focus",
+    });
+    // A malformed or oversized path is dropped, not forwarded.
+    const badPaths = await Promise.all(["../other.html", "x".repeat(2_000), ""].map((bad) =>
+      fetch(`${published.body.links.artifact}?path=${encodeURIComponent(bad)}`, {redirect: "manual"})
+    ));
+    for (const response of badPaths) {
+      expect(response.status).toBe(302);
+      const dropped = new URL(String(response.headers.get("location")), server.baseUrl);
+      expect(dropped.searchParams.has("path")).toBe(false);
+    }
+    const missing = await fetch(`${server.baseUrl}/artifacts/art_does_not_exist`, {redirect: "manual"});
+    expect(missing.status).toBe(404);
   });
 
   test("foundation: public content is retained at the edge but authorization is revalidated", async () => {

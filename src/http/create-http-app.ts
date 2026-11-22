@@ -2433,17 +2433,34 @@ export function createHttpApp(
   });
 
   app.get("/artifacts/:artifactId", async (context) => {
-    const current = await runHttpApplicationEffect(
+    const target = await runHttpApplicationEffect(
       context,
       dependencies,
       ContentAccessService.use((contentAccess) =>
-        contentAccess.resolvePublicArtifact(context.req.param("artifactId"))
+        contentAccess.resolveStableArtifact(context.req.param("artifactId"))
       ),
     );
+    if (target.kind === "review") {
+      // A private artifact's stable link opens Review on its current version.
+      // Review signs the visitor in and checks project access as it does for
+      // any review URL; this redirect discloses only the artifact's project
+      // ID to someone who already holds its artifact ID. A `path` query
+      // selects one file of a multi-file bundle. 302, not 308: the current
+      // version, and so where Review lands, changes with each publish.
+      const review = new URLSearchParams({
+        artifact: target.artifactId,
+        project: target.projectId,
+        view: "focus",
+      });
+      const filePath = stableLinkFilePath(context);
+      if (filePath !== undefined) review.set("path", filePath);
+      context.header("Cache-Control", "private, no-store");
+      return context.redirect(`/review?${review.toString()}`, 302);
+    }
     const versionUrl = versionBrowserUrl(
       responseApplicationUrl(context, dependencies),
       dependencies.contentDomain,
-      current.version.contentToken,
+      target.current.version.contentToken,
     );
     return context.redirect(versionUrl, 302);
   });
@@ -2728,6 +2745,20 @@ function requestedContentPath(
   return requested === undefined
     ? undefined
     : parseManifestPath(z.string().min(1).max(1_024).parse(requested));
+}
+
+/**
+ * The `path` a stable link should carry to Review, if it is a well-formed
+ * manifest path. A malformed or oversized one is dropped rather than refused:
+ * Review then opens the entry file, and the sign-in return URL stays within
+ * its length limit.
+ */
+function stableLinkFilePath(context: Context<HttpEnvironment>): string | undefined {
+  try {
+    return requestedContentPath(context);
+  } catch {
+    return undefined;
+  }
 }
 
 function isLoopbackHostname(hostname: string): boolean {
