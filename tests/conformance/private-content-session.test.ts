@@ -263,6 +263,14 @@ describe("private content sessions", () => {
     expect(setCookie).toContain("Secure");
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).not.toContain("Domain=");
+    // A sibling content host can set the loopback name for the whole domain.
+    const planted = await fetchVersion(
+      server,
+      published.body.links.version,
+      "GET",
+      {Cookie: `artifact_content=${"x".repeat(43)}; ${setCookie.split(";", 1)[0]}`},
+    );
+    expect(planted.status).toBe(200);
   });
 
   test("CMT-018-B CMT-018-F: an authenticated exact-version preview lease is read-only, restart-safe, and version-bound", async () => {

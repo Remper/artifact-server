@@ -2639,14 +2639,62 @@ export function createHttpApp(
     }, 201);
   });
 
-  app.get("/artifacts/:artifactId", async (context) => {
-    const current = await runHttpApplicationEffect(
+  // Where a private content host sends a browser that has no content session.
+  app.get("/auth/content/:contentToken", async (context) => {
+    const principal = await browserPrincipal(context, dependencies);
+    if (principal === null) return redirectToSignIn(context);
+    const contentToken = contentTokenSchema.parse(context.req.param("contentToken"));
+    const destinationPath = requestedContentPath(context);
+    const issued = await runHttpApplicationEffect(
       context,
       dependencies,
       ContentAccessService.use((contentAccess) =>
-        contentAccess.resolvePublicArtifact(context.req.param("artifactId"))
+        contentAccess.issueContentBootstrapForToken({contentToken, principal})
       ),
     );
+    return redirectPrivately(context, contentBootstrapBrowserUrl(
+      responseApplicationUrl(context, dependencies),
+      dependencies.contentDomain,
+      issued.contentToken,
+      Redacted.value(issued.token),
+      destinationPath,
+    ));
+  });
+
+  app.get("/artifacts/:artifactId", async (context) => {
+    const artifactId = context.req.param("artifactId");
+    const current = await runHttpApplicationEffect(
+      context,
+      dependencies,
+      ContentAccessService.use((contentAccess) => {
+        const resolved = contentAccess.resolvePublicArtifact(artifactId);
+        return offersBrowserSignIn(context, dependencies)
+          ? resolved.pipe(
+            Effect.catchTag("ContentSessionRequired", () => Effect.succeed(null)),
+          )
+          : resolved;
+      }),
+    );
+    if (current === null) {
+      // A private artifact's stable link opens Review on its current version.
+      const principal = await browserPrincipal(context, dependencies);
+      if (principal === null) return redirectToSignIn(context);
+      const target = await runHttpApplicationEffect(
+        context,
+        dependencies,
+        ContentAccessService.use((contentAccess) =>
+          contentAccess.findReviewTarget({artifactId, principal})
+        ),
+      );
+      const review = new URLSearchParams({
+        artifact: target.artifactId,
+        project: target.projectId,
+        view: "focus",
+      });
+      const filePath = requestedContentPath(context);
+      if (filePath !== undefined) review.set("path", filePath);
+      return redirectPrivately(context, `/review?${review.toString()}`);
+    }
     const versionUrl = versionBrowserUrl(
       responseApplicationUrl(context, dependencies),
       dependencies.contentDomain,
@@ -2979,6 +3027,59 @@ function requireLocalOwnerExchangeBoundary(
       message: "Local-owner access is available only to the loopback application origin.",
     });
   }
+}
+
+/**
+ * Whether a private link may lead through sign-in instead of answering 401.
+ * Only a top-level page load on a team installation qualifies: fetches, API
+ * clients, subresources, and frames keep the plain refusal.
+ */
+function offersBrowserSignIn(
+  context: Context<HttpEnvironment>,
+  dependencies: HttpAppDependencies,
+): boolean {
+  return dependencies.browserAccess.mode === browserAccessModes.privateTeam
+    && dependencies.trustedApplicationOrigin !== null
+    && context.req.method === "GET"
+    && isBrowserDocumentNavigation(context.req.raw.headers);
+}
+
+/** The person behind this browser's application session, if it has a live one. */
+async function browserPrincipal(
+  context: Context<HttpEnvironment>,
+  dependencies: HttpAppDependencies,
+): Promise<Principal | null> {
+  const session = sessionTokenSchema.safeParse(
+    getCookie(context, applicationCookieNames(dependencies).session),
+  );
+  if (!session.success) return null;
+  return runHttpApplicationEffect(
+    context,
+    dependencies,
+    AuthenticationService.use((authentication) =>
+      authentication.authenticateApplicationSession(
+        Redacted.make(session.data, {label: "application-session"}),
+      ).pipe(
+        Effect.map(({principal}): Principal | null => principal),
+        Effect.catchTag("AuthenticationRequired", () => Effect.succeed(null)),
+      )
+    ),
+  );
+}
+
+function redirectToSignIn(context: Context<HttpEnvironment>): Response {
+  const {pathname, search} = new URL(context.req.url);
+  const login = new URLSearchParams({returnTo: `${pathname}${search}`});
+  return redirectPrivately(context, `/auth/login?${login.toString()}`);
+}
+
+function redirectPrivately(
+  context: Context<HttpEnvironment>,
+  location: string,
+): Response {
+  context.header("Cache-Control", "private, no-store");
+  context.header("Referrer-Policy", "no-referrer");
+  return context.redirect(location, 302);
 }
 
 function isUnsafeMethod(method: string): boolean {
@@ -3639,7 +3740,7 @@ async function serveLiveContent(
     LinkedArtifactService.use((linked) =>
       linked.authorizeLiveRead({
         liveToken,
-        sessionToken: contentSessionToken(cookieHeader),
+        sessionToken: contentSessionToken(cookieHeader, new URL(context.req.url)),
       })
     ),
   );
@@ -3710,17 +3811,33 @@ async function serveVersionContent(
   const content = await runHttpApplicationEffect(
     context,
     dependencies,
-    ContentAccessService.use((contentAccess) =>
-      contentAccess.authorizeVersionContent({
+    ContentAccessService.use((contentAccess) => {
+      const authorized = contentAccess.authorizeVersionContent({
         contentToken,
         fallback: permitsSpaEntryFallback(context.req.raw.headers)
           ? "entry"
           : "none",
         path: requestedPath,
-        sessionToken: contentSessionToken(cookieHeader),
-      })
-    ),
+        sessionToken: contentSessionToken(cookieHeader, new URL(context.req.url)),
+      });
+      return offersBrowserSignIn(context, dependencies)
+        ? authorized.pipe(
+          Effect.catchTag("ContentSessionRequired", () =>
+            Effect.succeed("sign-in" as const)),
+        )
+        : authorized;
+    }),
   );
+  if (content === "sign-in") {
+    // The application session lives on the application origin. Authorize there
+    // and come back through the ordinary one-time content bootstrap.
+    const authorizeUrl = new URL(
+      `/auth/content/${contentToken}`,
+      dependencies.trustedApplicationOrigin ?? requestUrl,
+    );
+    if (requestedPath !== "") authorizeUrl.searchParams.set("path", requestedPath);
+    return redirectPrivately(context, authorizeUrl.toString());
+  }
   if (content === null) {
     return versionNotFoundResponse();
   }
@@ -4170,7 +4287,7 @@ async function exchangeContentBootstrap(
     headers: {
       "Cache-Control": "private, no-store",
       "Content-Security-Policy":
-        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        `default-src 'none'; script-src '${contentSessionExchangeScriptHash}'; base-uri 'none'; frame-ancestors 'none'`,
       "Content-Type": "text/html; charset=utf-8",
       "Referrer-Policy": "no-referrer",
       "Set-Cookie": contentSessionCookie(
@@ -4183,14 +4300,23 @@ async function exchangeContentBootstrap(
   });
 }
 
+// A refresh cannot carry the fragment of the link that led here; only script
+// can read it. With cookies blocked here the session cannot stick, and moving on
+// would loop through sign-in. The policy admits this one script by its hash.
+const contentSessionExchangeScript =
+  'if(navigator.cookieEnabled)location.replace(document.querySelector("a").href+location.hash)';
+const contentSessionExchangeScriptHash =
+  "sha256-kmhQXJ3HpABj25GSa+ddO0IaAzRB9zY1KbCaV1EzDBQ=";
+
 function contentSessionExchangeHtml(destinationPath: string): string {
   return [
     "<!doctype html>",
     '<html lang="en">',
     '<meta charset="utf-8">',
-    `<meta http-equiv="refresh" content="0;url=${destinationPath}">`,
+    `<noscript><meta http-equiv="refresh" content="0;url=${destinationPath}"></noscript>`,
     "<title>Opening artifact</title>",
     `<p><a href="${destinationPath}">Continue to artifact</a></p>`,
+    `<script>${contentSessionExchangeScript}</script>`,
     "</html>",
   ].join("");
 }
@@ -4227,16 +4353,19 @@ function usesSecureContentCookie(requestUrl: URL): boolean {
 
 function contentSessionToken(
   cookieHeader: string | undefined,
+  requestUrl: URL,
 ): Redacted.Redacted | null {
   if (cookieHeader === undefined) return null;
+  // Only the `__Host-` name is safe from cookies a sibling content host sets
+  // for the whole domain, so the loopback name never counts on a real one.
+  const expectedName = usesSecureContentCookie(requestUrl)
+    ? contentSessionCookieName
+    : loopbackContentSessionCookieName;
   for (const pair of cookieHeader.split(";")) {
     const separator = pair.indexOf("=");
     if (separator < 0) continue;
     const name = pair.slice(0, separator).trim();
-    if (
-      name !== contentSessionCookieName
-      && name !== loopbackContentSessionCookieName
-    ) continue;
+    if (name !== expectedName) continue;
     const parsed = contentSessionTokenSchema.safeParse(
       pair.slice(separator + 1).trim(),
     );

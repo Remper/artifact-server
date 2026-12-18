@@ -1405,6 +1405,20 @@ requirements:
     depends_on: [AUTH-003, AUTH-004]
     evidence: []
 
+  - id: AUTH-045
+    kind: security
+    behavior: On a team installation, a top-level page load of a private version address or private stable artifact link continues through browser sign-in to the same file or to Review, using the normal project, visibility, and content-session checks; every other unauthorized request is still refused.
+    owner: authorization
+    source: {file: artifact-server-product-spec.html, anchor: sharing}
+    acceptance:
+      behavior: {id: AUTH-045-B, description: "Open a private version address signed out, sign in once, and arrive at that address; reopen another file with a fragment after losing only the content session and arrive without a second sign-in; open the stable link signed in and signed out and arrive in Review at the requested file."}
+      failure: {id: AUTH-045-F, description: "Fetches, HEAD, images, and frames receive 401; the signed-out redirect is uncached and identical for known and unknown version tokens; an unknown version, an invalid path, and a restricted artifact opened by another signed-in member are refused."}
+    deployments: *all
+    status: implementing
+    proof_gap: Local Chromium browser tests against a stub OIDC provider prove both behaviors; other deployment suites and recorded evidence are missing.
+    depends_on: [AUTH-003, AUTH-004, AUTH-020]
+    evidence: []
+
   - id: AUTH-007
     kind: behavior
     behavior: Changing public content to account required stops new public origin requests, purges supported caches, and warns that downloaded or externally cached copies cannot be recalled.
