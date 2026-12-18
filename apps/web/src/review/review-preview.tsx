@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 
 import {
   api, ApiError,
   type ArtifactVersion,
 } from "@/api/client";
+
+import type {ReviewLink} from "@/review-frame/protocol";
 
 import {
   PreviewState,
@@ -54,6 +56,9 @@ export function ReviewPreview({
   readonly selectedPath: string | null;
   readonly version: ArtifactVersion | null;
 }) {
+  // Where in the next file the link that opens it points. Files are keyed by
+  // path, so this has to outlive the document the link was in.
+  const linkedFragment = useRef<{readonly fragment: string; readonly path: string} | null>(null);
   if (version === null) {
     return (
       <PreviewState
@@ -109,6 +114,8 @@ export function ReviewPreview({
         bindings={bindings}
         entry={entry}
         key={identity}
+        linkedFragment={linkedFragment}
+        onSelectPath={onSelectPath}
         projectId={projectId}
         version={version}
       />
@@ -170,6 +177,8 @@ function HtmlPreview({
   artifactId,
   bindings,
   entry,
+  linkedFragment,
+  onSelectPath,
   projectId,
   version,
 }: {
@@ -177,6 +186,8 @@ function HtmlPreview({
   readonly artifactId: string;
   readonly bindings: ReviewFrameBindings;
   readonly entry: PreviewEntry;
+  readonly linkedFragment: RefObject<{readonly fragment: string; readonly path: string} | null>;
+  readonly onSelectPath: (path: string) => void;
   readonly projectId: string;
   readonly version: ArtifactVersion;
 }) {
@@ -199,8 +210,14 @@ function HtmlPreview({
           versionLeaseBase(projectId, artifactId, version.version.id),
         ]);
         if (current) {
+          const linked = linkedFragment.current;
+          linkedFragment.current = null;
           setPreviewDocument({
-            baseHref: documentBaseUrl(resolvedBase, entry.path),
+            baseHref: documentBaseUrl(
+              resolvedBase,
+              entry.path,
+              linked?.path === entry.path ? linked.fragment : "",
+            ),
             entryPath: entry.path,
             html,
           });
@@ -217,7 +234,17 @@ function HtmlPreview({
     return () => {
       current = false;
     };
-  }, [artifactId, attempt, entry.path, projectId, version.version.id]);
+  }, [artifactId, attempt, entry.path, linkedFragment, projectId, version.version.id]);
+
+  // Authored HTML gets no external kind: only a generated document may ask
+  // Review to open a web address outside the sandbox.
+  const openLink = (link: ReviewLink): void => {
+    if (link.kind !== "path") return;
+    const path = link.path === "/" ? version.manifest.entryPath : link.path;
+    if (path === entry.path) return;
+    linkedFragment.current = {fragment: link.fragment ?? "", path};
+    onSelectPath(path);
+  };
 
   if (loading) {
     return (
@@ -247,18 +274,27 @@ function HtmlPreview({
   return (
     <ReviewDocumentFrame
       bindings={bindings}
+      linkRelay
+      onOpenLink={openLink}
       previewDocument={previewDocument}
       title={`${version.version.artifactId} version ${version.version.number}`}
     />
   );
 }
 
-function documentBaseUrl(versionBaseUrl: string, entryPath: string): string {
+/** The document's own address on the content host, where its links start. */
+function documentBaseUrl(
+  versionBaseUrl: string,
+  entryPath: string,
+  fragment: string,
+): string {
   const entryUrl = new URL(
     entryPath.split("/").map(encodeURIComponent).join("/"),
     versionBaseUrl,
   );
-  return new URL(".", entryUrl).toString();
+  entryUrl.hash = fragment;
+  // URLs leave this quote bare, and the frame refuses a base that holds one.
+  return entryUrl.toString().replaceAll("'", "%27");
 }
 
 function canRetryPreview(error: Error | null): boolean {

@@ -336,9 +336,15 @@ same hosts it already permits for scripts, styles, and requests. Every embedded
 page inherits the opaque-origin sandbox. Pages from the application origin or
 any other origin stay blocked.
 
-The same rule lets an ordinary link open another page of the artifact inside the
-preview in Interact mode. Review still names the file it opened, and comments
-cannot be anchored to the linked page until the reader selects that file.
+### HTML bundle links
+
+In Interact mode, an ordinary link to another file of the same version selects
+that file in Review, as choosing it in Files does, and scrolls to the linked
+fragment. Comments then belong to that file, and browser Back returns. The
+document only reports the click; Review accepts a file of the open version and
+nothing else from authored HTML. A link to a missing file shows "File not
+found". Links with `download`, a modifier key, or a target other than `_self`,
+links to other origins, and clicks the document handles itself are left alone.
 
 ### Review route resolution
 

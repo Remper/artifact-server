@@ -98,7 +98,7 @@ export const hostMessageSchema = z.discriminatedUnion("type", [
     entryPath: z.string(),
     html: z.string(),
     isLight: z.boolean(),
-    /** A generated Markdown document whose link clicks the frame relays. */
+    /** A document whose link clicks the frame relays. */
     linkRelay: z.boolean().optional(),
     readOnly: z.boolean(),
     themeTokens: themeTokensSchema,
@@ -135,8 +135,8 @@ export type ReviewInit = Extract<HostMessage, {type: "as-review-init"}>;
 export type ReviewTheme = Extract<HostMessage, {type: "as-review-theme"}>;
 
 /**
- * A link click inside a generated Markdown document: an ordinary web or mail
- * address to open in a new tab, or another file in the same version.
+ * A link click inside a document: another file in the same version, or, from a
+ * generated Markdown document, a web or mail address to open in a new tab.
  */
 export const reviewLinkSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -144,6 +144,7 @@ export const reviewLinkSchema = z.discriminatedUnion("kind", [
     kind: z.literal("external"),
   }).strict(),
   z.object({
+    fragment: z.string().max(4096).optional(),
     kind: z.literal("path"),
     path: z.string().min(1).max(1024),
   }).strict(),

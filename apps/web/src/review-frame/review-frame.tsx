@@ -29,8 +29,9 @@ interface ReviewSession {
   readonly supportsAnnotateMode: boolean;
 }
 
-/** The click a generated Markdown document reports from its opaque sandbox. */
+/** The link click a document reports from its opaque sandbox. */
 const documentLinkSchema = z.object({
+  fragment: z.string().optional(),
   kind: z.enum(["external", "path"]),
   target: z.string(),
   type: z.literal("as-markdown-link"),
@@ -159,14 +160,14 @@ export function ReviewFrame(): React.ReactNode {
     };
   }, [send]);
 
-  // Only a generated Markdown document carries the link relay script. Any
-  // other document's messages are ignored, and every relayed link is
-  // revalidated here and again by the host before it is opened or selected.
+  // An authored document can forge this message, so it counts only right after
+  // a real gesture, and every relayed link is revalidated here and again by the
+  // host before it is opened or selected.
   const linkRelay = session?.linkRelay ?? false;
   useEffect(() => {
     if (!linkRelay) return undefined;
     const onMessage = (event: MessageEvent<unknown>): void => {
-      if (event.origin !== "null") return;
+      if (event.origin !== "null" || !navigator.userActivation.isActive) return;
       const fromViewer = Array.from(document.querySelectorAll("iframe"))
         .some((frame) => frame.contentWindow === event.source);
       if (!fromViewer) return;
@@ -174,7 +175,7 @@ export function ReviewFrame(): React.ReactNode {
       if (!parsed.success) return;
       const link = reviewLinkSchema.safeParse(parsed.data.kind === "external"
         ? {href: parsed.data.target, kind: "external"}
-        : {kind: "path", path: parsed.data.target});
+        : {fragment: parsed.data.fragment, kind: "path", path: parsed.data.target});
       if (!link.success) return;
       send({link: link.data, type: "as-review-open-link", v: reviewProtocolVersion});
     };

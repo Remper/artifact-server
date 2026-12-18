@@ -1,3 +1,4 @@
+import { installBundleLinks } from "./bundle-links.ts";
 import { installFragmentLinks } from "./fragment-links.ts";
 
 /**
@@ -50,7 +51,7 @@ function withResolvedDocumentResources(html: string, baseHref: string): string {
     }
   }
   const fragmentLinks = parsed.createElement("script");
-  fragmentLinks.textContent = `(${installFragmentLinks.toString()})();`;
+  fragmentLinks.textContent = `(${installFragmentLinks.toString()})();(${installBundleLinks.toString()})();`;
   parsed.body.append(fragmentLinks);
   const doctype = doctypeTag.exec(html)?.[0] ?? "";
   return `${doctype}${parsed.documentElement.outerHTML}`;

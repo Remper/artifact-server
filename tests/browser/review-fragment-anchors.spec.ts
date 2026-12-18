@@ -86,7 +86,7 @@ test.describe("Review fragment links", () => {
       await expect(preview.locator("h1")).toHaveText("Fragment links remain in the preview");
       await expect(review.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
       const contentBase = await preview.locator("base").getAttribute("href");
-      expect(contentBase).toMatch(/^http:\/\/review-[a-f0-9]+\.localhost:\d+\/$/u);
+      expect(contentBase).toMatch(/^http:\/\/review-[a-f0-9]+\.localhost:\d+\/index\.html$/u);
       await preview.locator("#nested-link").focus();
       await fixture.page.keyboard.press("Escape");
       const interactMode = fixture.page.getByRole("button", {name: /^Interact mode$/u});

@@ -2922,6 +2922,20 @@ requirements:
     depends_on: [CMT-014]
     evidence: []
 
+  - id: CMT-024
+    kind: behavior
+    behavior: A link in an HTML Review preview to another file of the same version selects that file in Review at the linked fragment, so the file can be commented on and browser Back returns; links to other sites keep being refused by the sandbox.
+    owner: artifact-comments
+    source: {file: artifact-comments-spec.md, anchor: html-bundle-links}
+    acceptance:
+      behavior: {id: CMT-024-B, description: "Follow HTML and SVG links to another file with an encoded name and a fragment, observe Review select it and scroll to the fragment, post a comment on that path, and return with Back, Forward, and a link to the version root; a link to the open file stays in the document."}
+      failure: {id: CMT-024-F, description: "Missing and unpreviewable files reach an explicit state with a way back, authored click handlers and new-tab links keep their behavior, and a forged relay message can neither open a web address nor select anything outside the version."}
+    deployments: *all
+    status: implementing
+    proof_gap: Local Chromium browser tests prove both behaviors. Durable evidence, Firefox, WebKit, and team-deployment runs remain unrecorded.
+    depends_on: [CMT-022, CMT-023]
+    evidence: []
+
   - id: ADM-001
     kind: behavior
     behavior: Artifact Server ships one canonical React application for Review and settings, plus the isolated Review frame; every former application route redirects to the equivalent canonical destination without serving or loading a legacy application bundle.
