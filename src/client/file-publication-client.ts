@@ -395,7 +395,7 @@ function effectiveCommitTarget(
     name: target.name ?? defaultName,
     tags: target.tags,
   };
-  return target.reviewMode === "interact" ? {...resolved, reviewMode: target.reviewMode} : resolved;
+  return target.reviewMode !== undefined ? {...resolved, reviewMode: target.reviewMode} : resolved;
 }
 
 /** Infer a deterministic browser media type from one file name. */

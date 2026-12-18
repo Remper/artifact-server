@@ -230,7 +230,7 @@ test.describe("Native Markdown review", () => {
       const staged = await createStagedUpload(fixture.server, fixture.installation, "docs/readme.md", files);
       for (const response of await uploadEveryStagedFile(fixture.installation, staged.body, files)) expect(response.ok).toBe(true);
       const publication = (await commitStagedUpload(fixture.installation, staged.body, "markdown-preview-bundle", {
-        accessSetting: "account_required", kind: "new_artifact", name: "Markdown bundle",
+        accessSetting: "account_required", kind: "new_artifact", name: "Markdown bundle", reviewMode: "annotate",
       })).body;
       const next = (await publishVersion(fixture.server, fixture.installation, {
         artifactId: publication.artifact.id, content: "# New document\n\nNo previous feedback.\n",

@@ -72,7 +72,8 @@ export interface PublishNewInput {
   readonly name?: string;
   readonly path?: string;
   readonly projectId?: string;
-  readonly reviewMode?: "annotate" | "interact";
+  /** Annotate unless stated; null names no mode, so the server picks. */
+  readonly reviewMode?: "annotate" | "interact" | null;
   readonly tags?: readonly string[];
 }
 
@@ -112,7 +113,7 @@ export async function publishNew(
     installation,
     upload.body,
     input.idempotencyKey,
-    input.reviewMode === undefined ? target : {...target, reviewMode: input.reviewMode},
+    input.reviewMode === null ? target : {...target, reviewMode: input.reviewMode ?? "annotate"},
   );
 }
 

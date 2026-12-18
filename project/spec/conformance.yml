@@ -411,7 +411,7 @@ requirements:
 
   - id: ART-012
     kind: behavior
-    behavior: Each artifact has an Annotate or Interact default Review mode, initialized to Annotate for legacy artifacts and mutable without changing any immutable version or file bytes.
+    behavior: Each artifact has an Annotate or Interact default Review mode, Interact when a publisher names none and Annotate for legacy artifacts, and mutable without changing any immutable version or file bytes.
     owner: artifact-core
     source: {file: artifact-review-mode-spec.md, anchor: conformance}
     acceptance:

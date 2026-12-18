@@ -26,11 +26,11 @@ test("file publication forwards the review default and preserves default-mode re
         target: reviewMode === undefined ? target : {...target, reviewMode},
       }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provide(NodeFileSystem.layer)));
     };
-    const interact = await publish("client_review_interact_001", "interact");
-    expect(interact.artifact.reviewMode).toBe("interact");
+    const annotate = await publish("client_review_annotate_001", "annotate");
+    expect(annotate.artifact.reviewMode).toBe("annotate");
     const omitted = await publish("client_review_default_001");
-    const explicit = await publish("client_review_default_001", "annotate");
-    expect(omitted.artifact.reviewMode).toBe("annotate");
+    const explicit = await publish("client_review_default_001", "interact");
+    expect(omitted.artifact.reviewMode).toBe("interact");
     expect(explicit.replayed).toBe(true);
     expect(explicit.artifact.id).toBe(omitted.artifact.id);
   } finally {
